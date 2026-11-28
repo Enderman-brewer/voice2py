@@ -28,7 +28,7 @@ const TBL = "double quote=Q\"§single quote=Q'§quote=Q\"§end quote=E§close qu
   "plus equals=O+=§minus equals=O-=§times equals=O*=§equals=O=§equal=O=§assign=O=§plus=O+§minus=O-§dash=O-§times=O*§star=O*§multiplied by=O*§double star=O**§to the power of=O**§" +
   "floor divide=O//§double slash=O//§divided by=O/§slash=O/§over=O/§modulo=O%§mod=O%§percent=O%§arrow=O->§at sign=O@§ampersand=O&§pipe=O|§caret=O^§tilde=O~§walrus=O:=§" +
   "is not=Kis not§not in=Knot in§else if=Kelif§define function=Kdef§define=Kdef§none=CNone§null=CNone§true=CTrue§false=CFalse§" +
-  "comment=M§hash=M§takes=T§taking=T§that takes=T§with arguments=T§with parameters=T§accepting=T§returns=R§returning=R§extends=X§inherits from=X§inherits=X§subclass of=X§" +
+     "comment=M§hash=M§hashtag=M§takes=T§taking=T§that takes=T§with arguments=T§with parameters=T§accepting=T§returns=R§returning=R§extends=X§inherits from=X§inherits=X§subclass of=X§" +
   "each=D§camel case=S1§snake case=S0§pascal case=S2§all caps=S3§constant case=S3§upper case=S3";
 const PH = new Map<string, string>(); let maxPh: i32 = 1;
 const VOC = new Map<string, string>();
@@ -401,10 +401,17 @@ function lineStart(n: i32): i32 { let p = 0; for (let i = 1; i < n; i++) { const
 function lineEnd(p: i32): i32 { const j = buf.indexOf("\n", p); return j < 0 ? buf.length : j; }
 function findAll(S: string): i32[] {
   const r: i32[] = []; if (S.length == 0) return r;
-  let p = buf.indexOf(S); while (p >= 0) { r.push(p); r.push(p + S.length); p = buf.indexOf(S, p + S.length); }
+  let p = buf.indexOf(S);
+  while (p >= 0) {
+    if (bounded(p, S.length)) { r.push(p); r.push(p + S.length); }
+    p = buf.indexOf(S, p + S.length);
+  }
   if (r.length > 0) return r;
   const lb = buf.toLowerCase(); const ls = S.toLowerCase(); p = lb.indexOf(ls);
-  while (p >= 0) { r.push(p); r.push(p + S.length); p = lb.indexOf(ls, p + S.length); }
+  while (p >= 0) {
+    if (bounded(p, S.length)) { r.push(p); r.push(p + S.length); }
+    p = lb.indexOf(ls, p + S.length);
+  }
   if (r.length > 0) return r;
   const key = norm(S); const n = buf.length; let i = 0;   // fuzzy: same identifier spelled differently (user name = user_name = userName)
   while (i < n) {
@@ -412,6 +419,13 @@ function findAll(S: string): i32[] {
     if (isAlpha(c) || c == 95) { let j = i; while (j < n && isWc(buf.charCodeAt(j))) j++; if (norm(buf.slice(i, j)) == key) { r.push(i); r.push(j); } i = j; } else i++;
   }
   return r;
+}
+function bounded(p: i32, len: i32): bool {
+  if (len <= 0) return false;
+  if (isWc(buf.charCodeAt(p)) && p > 0 && isWc(buf.charCodeAt(p - 1))) return false;
+  const e = p + len;
+  if (isWc(buf.charCodeAt(e - 1)) && e < buf.length && isWc(buf.charCodeAt(e))) return false;
+  return true;
 }
 function pick(r: i32[]): bool {
   if (r.length == 0) return false; let b = 0;
