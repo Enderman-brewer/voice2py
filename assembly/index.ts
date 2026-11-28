@@ -291,9 +291,11 @@ function hasUnknownNames(ws: string[]): bool {
 function hasStatementStructure(t: Tok[]): bool {
   for (let i = 0; i < t.length; i++) {
     const k = t[i].k;
-    if (k == KWD || k == OPR) return true;
+    const s = t[i].s;
+    if (k == OPR) return true;
     if (k == NAME && t[i].known) return true;
     if (k == NAME && !t[i].known && i + 1 < t.length && t[i + 1].k == PUN && t[i + 1].s == "(") return true;
+    if (k == KWD && has(STMT_KW, s)) return true;
   }
   return false;
 }
@@ -307,6 +309,8 @@ function isFiller(ws: string[]): bool {
 }
 // a leading verb that signals editor intent even without the rigid "command" prefix
 const CMD_VERBS = "undo|clear|remove|delete|select|go|goto|move|cursor|replace|change|rename|add|insert|indent|dedent";
+// keywords that introduce a statement (operator-keywords like not/and/or/is/in don't count alone)
+const STMT_KW = "def|class|if|elif|else|for|while|try|except|finally|with|return|break|continue|pass|raise|import|from|async|await|assert|del|global|nonlocal|yield|lambda";
 function isCommandIntent(ws: string[]): bool {
   if (ws.length == 0) return false;
   return has(CMD_VERBS, ws[0].toLowerCase());
