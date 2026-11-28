@@ -282,6 +282,21 @@ function onlyUnknownNames(ws: string[]): bool {
   for (let i = 0; i < t.length; i++) if (t[i].k != NAME || t[i].known) return false;
   return true;
 }
+function hasUnknownNames(ws: string[]): bool {
+  refreshVocab();
+  const t = lex(lowers(ws), ws);
+  for (let i = 0; i < t.length; i++) if (t[i].k == NAME && !t[i].known) return true;
+  return false;
+}
+function hasStatementStructure(t: Tok[]): bool {
+  for (let i = 0; i < t.length; i++) {
+    const k = t[i].k;
+    if (k == KWD || k == OPR) return true;
+    if (k == NAME && t[i].known) return true;
+    if (k == NAME && !t[i].known && i + 1 < t.length && t[i + 1].k == PUN && t[i + 1].s == "(") return true;
+  }
+  return false;
+}
 // conversational filler / metacommentary that is not code and not a command
 const FILLER = "maybe|no|yes|ok|okay|sure|sorry|huh|what|wait|stop|never mind|nevermind|forget it|that is not what i meant|that's not what i meant|this is how we broken|this is the worst|i don't know|idk|forget about it";
 function isFiller(ws: string[]): bool {
@@ -456,7 +471,11 @@ function commitSeg(): void {
   else if (ws.length == 1 && (l0 == "indent" || l0 == "dedent")) pbias += l0 == "indent" ? 1 : -1;
   else if (isFiller(ws)) note("noted: " + ws.join(" "));
   else if (onlyUnknownNames(ws)) note("didn't understand: " + ws.join(" "));
-  else insertLine(ws);
+  else {
+    const t = lex(lowers(ws), ws);
+    if (!hasStatementStructure(t) && hasUnknownNames(ws)) note("didn't understand: " + ws.join(" "));
+    else insertLine(ws);
+  }
 }
 
 function preview(): void {
