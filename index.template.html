@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>voice2py</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#eceee8;--ink:#1d2b2f;--dim:#5d6b6e;--accent:#1f6f8b;--pane:#f8f9f5;--line:#c9cfc6}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121819;--ink:#dce6e2;--dim:#8a9a9a;--accent:#6cc0dd;--pane:#1a2224;--line:#2c3739}}
+:root[data-theme="dark"]{--bg:#121819;--ink:#dce6e2;--dim:#8a9a9a;--accent:#6cc0dd;--pane:#1a2224;--line:#2c3739}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Georgia,"Iowan Old Style",serif}
+main{max-width:46rem;margin:0 auto;padding:2rem 1.25rem 3rem}
+h1{font-size:2rem;margin:0 0 .25rem;letter-spacing:-.02em}p{margin:.25rem 0 1.25rem;color:var(--dim)}
+pre,input,button,code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.9rem}
+pre{background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:1rem;min-height:17rem;font-size:1rem;line-height:1.6;margin:0 0 .75rem;overflow-x:auto;white-space:pre}
+
+#hear{min-height:1.5rem;color:var(--ink);font:italic 1rem Georgia,serif;margin:0 0 .75rem}
+.row{display:flex;gap:.5rem;flex-wrap:wrap}
+input{flex:1 1 14rem;padding:.55rem .7rem;border:1px solid var(--line);border-radius:6px;background:var(--pane);color:var(--ink)}
+button{padding:.55rem .9rem;border:1px solid var(--accent);border-radius:6px;background:transparent;color:var(--accent);cursor:pointer}
+button:hover,button.on{background:var(--accent);color:var(--pane)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.help{margin-top:1.5rem;color:var(--dim);font-size:.9rem}.help code{color:var(--ink)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 15rem;gap:.75rem;margin-bottom:.75rem}
+@media (max-width:40rem){.grid{grid-template-columns:1fr}}
+.grid pre{margin:0}#log{margin:0;padding:.75rem 1rem .75rem 1.75rem;border:1px solid var(--line);border-radius:6px;font:.78rem/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--dim);overflow:hidden;min-height:17rem;list-style:none;padding-left:1rem}
+#log li{white-space:normal;word-break:break-word;margin-bottom:.35rem}
+.cur{display:inline-block;width:2px;height:1.1em;background:var(--accent);vertical-align:text-bottom}
+.ghost{color:var(--dim);font-style:italic}mark{background:var(--accent);color:var(--pane)}
+summary{cursor:pointer;color:var(--ink)}
+</style></head><body><main>
+<h1>voice2py</h1>
+<p>A WebAssembly module that listens to spoken code and talks to an editor in commands. This page is the editor: it only obeys what the module emits.</p>
+<div class="grid"><pre id="out" aria-live="polite"></pre><ol id="log" aria-label="Commands from the module"></ol></div>
+<div id="hear"></div>
+<div class="row">
+<input id="in" placeholder="Type a stream of words, press Enter" autocomplete="off">
+<button id="mic">Mic</button><button id="demo">Stream example</button><button id="undo">Undo</button><button id="clr">Clear</button>
+</div>
+<details class="help" open><summary>What you can say</summary>
+<p>Code: <code>define add taking a comma b returning int</code>, <code>for each item in items</code>, <code>if x greater than or equal to ten</code>, <code>total equals length of items plus one</code>, <code>print hello world</code>, <code>camel case get user name open bracket close bracket</code>. Numbers, quotes, brackets, indentation and colons are handled for you. A word ending in a period, or "new line", ends the line.</p>
+<p>Editing, always starting with <code>command</code>: <code>replace</code> a <code>with</code> b · <code>rename</code> a <code>to</code> b · <code>remove</code> text or <code>line 2</code> · <code>select</code> text · <code>go to</code> start | end | line 3 | after text | before text | next line · <code>add at line 2</code> code · <code>add after</code> text <code>then</code> code · <code>undo</code> · <code>clear</code>. Say <code>scratch that</code> to drop what you just said.</p>
+</details>
+<script>
+const DEMO_WORD_MS=160,DEMO_LINE_MS=700;
+const B64="__WASM__";
+(async()=>{
+const $=id=>document.getElementById(id),esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+const NAMES=["","ADD","REM","REP","CUR","SEL","UND","PRV","BEG","NOTE"];
+const ed={t:"",c:0,s:null,ghost:"",groups:[],log:[]};
+let X;
+const get=p=>new TextDecoder("utf-16le").decode(new Uint8Array(X.memory.buffer,p,new Uint32Array(X.memory.buffer,p-4,1)[0]));
+const put=s=>{const p=X.__new(s.length*2,2),u=new Uint16Array(X.memory.buffer,p,s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return p};
+// the editor side of the protocol
+function emit(op,a,b,sp){
+  const s=get(sp);
+  if(op!==7)ed.s=null;
+  if(op===1){ed.t=ed.t.slice(0,a)+s+ed.t.slice(a);ed.c=a+s.length}
+  else if(op===2){ed.t=ed.t.slice(0,a)+ed.t.slice(b);ed.c=ed.c>=b?ed.c-(b-a):ed.c>a?a:ed.c}
+  else if(op===3){ed.t=ed.t.slice(0,a)+s+ed.t.slice(b);ed.c=ed.c>=b?ed.c+s.length-(b-a):ed.c>a?a+s.length:ed.c}
+  else if(op===4)ed.c=a;
+  else if(op===5){ed.s=[a,b];ed.c=b}
+  else if(op===6){const g=ed.groups.pop();if(g){ed.t=g.t;ed.c=g.c}}
+  else if(op===7){ed.ghost=s;return draw()}
+  else if(op===8)ed.groups.push({t:ed.t,c:ed.c});
+  if(op!==8){ed.log.push(NAMES[op]+" "+(op===1?a:op===2||op===5?a+","+b:op===3?a+","+b:op===4?a:"")+(s?" "+JSON.stringify(s):""));if(ed.log.length>8)ed.log.shift()}
+  draw();
+}
+function draw(){
+  const t=ed.t,c=ed.c;let h;
+  const ghost=ed.ghost?'<span class="ghost">'+esc(ed.ghost)+"</span>":"";
+  if(ed.s){h=esc(t.slice(0,ed.s[0]))+'<mark>'+esc(t.slice(ed.s[0],ed.s[1]))+'</mark>'+esc(t.slice(ed.s[1]))+ghost}
+  else h=esc(t.slice(0,c))+'<span class="cur"></span>'+ghost+esc(t.slice(c));
+  $("out").innerHTML=h;
+  $("log").innerHTML=ed.log.map(l=>"<li>"+esc(l)+"</li>").join("");
+}
+X=(await WebAssembly.instantiate(Uint8Array.from(atob(B64),c=>c.charCodeAt(0)),{env:{abort(){throw Error("wasm abort")}},host:{emit}})).instance.exports;
+const say=s=>{X.feed(put(s+" "));X.finish()};
+$("in").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.value.trim()){say(e.target.value.trim());e.target.value=""}});
+$("undo").onclick=()=>say("command undo");
+$("clr").onclick=()=>say("command clear");
+const SCRIPT=["import json","define load taking path returning dict","with open path as f","return json dot load open bracket f","define main","data equals load open bracket double quote config dot json","for each key in data","print key","dedent","if length of data greater than ten","print too many keys","command rename data to settings end"];
+let busy=false;
+$("demo").onclick=async()=>{
+  if(busy)return;busy=true;$("demo").disabled=true;say("command clear");ed.log.length=0;
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  for(const line of SCRIPT){
+    const ws=line.split(" ");
+    for(let i=0;i<ws.length;i++){X.feed(put(ws[i]+" "));$("hear").textContent="You say: "+ws.slice(0,i+1).join(" ");await wait(DEMO_WORD_MS)}
+    await wait(DEMO_WORD_MS*2);X.finish();await wait(DEMO_LINE_MS);
+  }
+  $("hear").textContent="";busy=false;$("demo").disabled=false;
+};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
+$("mic").onclick=()=>{
+  if(!SR){$("hear").textContent="This browser has no speech recognition. Try Chrome or Edge, or type words above.";return}
+  if(rec){rec.stop();return}
+  rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang="en-US";
+  rec.onresult=e=>{let live="";for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];
+    if(r.isFinal){X.partial(put(""));X.feed(put(r[0].transcript.trim()+" "));X.finish()}else live+=r[0].transcript}
+    if(live){X.partial(put(live.trim()));$("hear").textContent=live}else $("hear").textContent=""};
+  rec.onerror=e=>{$("hear").textContent="Mic error: "+e.error};
+  rec.onend=()=>{rec=null;$("mic").classList.remove("on");$("mic").textContent="Mic"};
+  rec.start();$("mic").classList.add("on");$("mic").textContent="Listening";
+};
+window.__say=say;window.__ed=ed;draw();
+})();
+</script>
+</main></body></html>
