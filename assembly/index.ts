@@ -273,6 +273,29 @@ function renderWords(ws: string[], frag: bool): string {
   refreshVocab();
   return render(shape(lex(lowers(ws), ws), frag));
 }
+// a segment is unintelligible when every token is an unknown identifier
+// (no keyword, operator, literal, or known vocabulary word gives it structure)
+function onlyUnknownNames(ws: string[]): bool {
+  refreshVocab();
+  const t = lex(lowers(ws), ws);
+  if (t.length == 0) return false;
+  for (let i = 0; i < t.length; i++) if (t[i].k != NAME || t[i].known) return false;
+  return true;
+}
+// conversational filler / metacommentary that is not code and not a command
+const FILLER = "maybe|no|yes|ok|okay|sure|sorry|huh|what|wait|stop|never mind|nevermind|forget it|that is not what i meant|that's not what i meant|this is how we broken|this is the worst|i don't know|idk|forget about it";
+function isFiller(ws: string[]): bool {
+  const s = lowers(ws).join(" ");
+  const a = FILLER.split("|");
+  for (let i = 0; i < a.length; i++) if (s == a[i] || s.startsWith(a[i] + " ")) return true;
+  return false;
+}
+// a leading verb that signals editor intent even without the rigid "command" prefix
+const CMD_VERBS = "undo|clear|remove|delete|select|go|goto|move|cursor|replace|change|rename|add|insert|indent|dedent";
+function isCommandIntent(ws: string[]): bool {
+  if (ws.length == 0) return false;
+  return has(CMD_VERBS, ws[0].toLowerCase());
+}
 
 // ---------------- editor session: shadow copy of the editor + protocol emission ----------------
 let buf = ""; let cur: i32 = 0; let began = false; let pbias: i32 = 0;
@@ -429,7 +452,10 @@ function commitSeg(): void {
   if (ws.length == 0) return;
   const l0 = ws[0].toLowerCase();
   if (l0 == "command") runCommand(ws.slice(1));
+  else if (isCommandIntent(ws)) runCommand(ws);
   else if (ws.length == 1 && (l0 == "indent" || l0 == "dedent")) pbias += l0 == "indent" ? 1 : -1;
+  else if (isFiller(ws)) note("noted: " + ws.join(" "));
+  else if (onlyUnknownNames(ws)) note("didn't understand: " + ws.join(" "));
   else insertLine(ws);
 }
 
