@@ -52,6 +52,7 @@ const put=s=>{const p=X.__new(s.length*2,2),u=new Uint16Array(X.memory.buffer,p,
 // the editor side of the protocol
 function emit(op,a,b,sp){
   const s=get(sp);
+  console.log("EMIT",NAMES[op],(op===1?"a="+a:op===2||op===5?"a="+a+","+b:op===3?"a="+a+","+b:op===4?"a="+a:"",s?"str="+JSON.stringify(s):""),"doc="+JSON.stringify(ed.t));
   if(op!==7)ed.s=null;
   if(op===1){ed.t=ed.t.slice(0,a)+s+ed.t.slice(a);ed.c=a+s.length}
   else if(op===2){ed.t=ed.t.slice(0,a)+ed.t.slice(b);ed.c=ed.c>=b?ed.c-(b-a):ed.c>a?a:ed.c}
@@ -64,6 +65,7 @@ function emit(op,a,b,sp){
   if(op!==8){ed.log.push(NAMES[op]+" "+(op===1?a:op===2||op===5?a+","+b:op===3?a+","+b:op===4?a:"")+(s?" "+JSON.stringify(s):""));if(ed.log.length>8)ed.log.shift()}
   draw();
 }
+const logk=(m)=>console.log("[voice2py] "+m);
 function draw(){
   const t=ed.t,c=ed.c;let h;
   const ghost=ed.ghost?'<span class="ghost">'+esc(ed.ghost)+"</span>":"";
@@ -73,7 +75,7 @@ function draw(){
   $("log").innerHTML=ed.log.map(l=>"<li>"+esc(l)+"</li>").join("");
 }
 X=(await WebAssembly.instantiate(Uint8Array.from(atob(B64),c=>c.charCodeAt(0)),{env:{abort(){throw Error("wasm abort")}},host:{emit}})).instance.exports;
-const say=s=>{X.feed(put(s+" "));X.finish()};
+const say=s=>{logk("SAY "+JSON.stringify(s));X.feed(put(s+" "));X.finish()};
 $("in").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.value.trim()){say(e.target.value.trim());e.target.value=""}});
 $("undo").onclick=()=>say("command undo");
 $("clr").onclick=()=>say("command clear");
@@ -95,8 +97,8 @@ $("mic").onclick=()=>{
   if(rec){rec.stop();return}
   rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang="en-US";
   rec.onresult=e=>{let live="";for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];
-    if(r.isFinal){X.partial(put(""));X.feed(put(r[0].transcript.trim()+" "));X.finish()}else live+=r[0].transcript}
-    if(live){X.partial(put(live.trim()));$("hear").textContent=live}else $("hear").textContent=""};
+    if(r.isFinal){logk("FINAL "+JSON.stringify(r[0].transcript));X.partial(put(""));X.feed(put(r[0].transcript.trim()+" "));X.finish()}else live+=r[0].transcript}
+    if(live){logk("INTERIM "+JSON.stringify(live.trim()));X.partial(put(live.trim()));$("hear").textContent=live}else $("hear").textContent=""};
   rec.onerror=e=>{$("hear").textContent="Mic error: "+e.error};
   rec.onend=()=>{rec=null;$("mic").classList.remove("on");$("mic").textContent="Mic"};
   rec.start();$("mic").classList.add("on");$("mic").textContent="Listening";
